@@ -1,0 +1,98 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Playfair Display', Georgia, serif;
+
+  --color-gold-50: #fcf8ea;
+  --color-gold-100: #f6edcc;
+  --color-gold-200: #ecdb99;
+  --color-gold-300: #e0c562;
+  --color-gold-400: #d4b13d;
+  --color-gold-500: #c9a227;
+  --color-gold-600: #b8901a;
+  --color-gold-700: #8a6d12;
+  --color-gold-800: #6a540f;
+  --color-gold-900: #4a3b0b;
+
+  --color-forest-50: #eaf4ee;
+  --color-forest-100: #cfe6d7;
+  --color-forest-200: #a2cfb2;
+  --color-forest-300: #6fb38a;
+  --color-forest-400: #3f9465;
+  --color-forest-500: #1f7a4b;
+  --color-forest-600: #16693f;
+  --color-forest-700: #125a36;
+  --color-forest-800: #0f4d2e;
+  --color-forest-900: #0a3520;
+  --color-forest-950: #06241a;
+
+  --color-charcoal-50: #f5f6f7;
+  --color-charcoal-100: #eceef0;
+  --color-charcoal-200: #e3e6e8;
+  --color-charcoal-300: #c9ced3;
+  --color-charcoal-400: #8f979f;
+  --color-charcoal-500: #5b636b;
+  --color-charcoal-600: #454c53;
+  --color-charcoal-700: #343a40;
+  --color-charcoal-800: #272c31;
+  --color-charcoal-900: #1f2328;
+
+  --color-ivory: #fbfaf6;
+}
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { @apply bg-ivory text-charcoal-900 font-sans antialiased; }
+  h1, h2, h3 { @apply font-display; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-gold-500; }
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-10 cursor-pointer;
+}
+
+@utility btn-primary {
+  @apply btn bg-forest-800 text-white hover:bg-forest-700;
+}
+
+@utility btn-gold {
+  @apply btn bg-gold-500 text-charcoal-900 hover:bg-gold-400;
+}
+
+@utility btn-outline {
+  @apply btn border border-charcoal-300 bg-white text-charcoal-800 hover:bg-charcoal-50;
+}
+
+@utility btn-ghost {
+  @apply btn text-charcoal-700 hover:bg-charcoal-100;
+}
+
+@utility btn-danger {
+  @apply btn bg-red-700 text-white hover:bg-red-800;
+}
+
+@utility btn-sm {
+  @apply px-3 py-1.5 min-h-8 text-xs;
+}
+
+@utility input {
+  @apply block w-full rounded-lg border border-charcoal-300 bg-white px-3 py-2.5 text-sm text-charcoal-900 placeholder:text-charcoal-400 focus:border-forest-600 focus:ring-2 focus:ring-forest-600/20 focus:outline-none disabled:bg-charcoal-50;
+}
+
+@utility label {
+  @apply mb-1.5 block text-sm font-medium text-charcoal-700;
+}
+
+@utility card {
+  @apply min-w-0 rounded-xl border border-charcoal-200 bg-white shadow-sm;
+}
+
+@utility kente {
+  background-image: repeating-linear-gradient(90deg, var(--color-gold-500) 0 18px, var(--color-forest-800) 18px 24px, var(--color-gold-500) 24px 30px, #8b1e1e 30px 34px, var(--color-forest-800) 34px 46px, var(--color-gold-300) 46px 52px);
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+}

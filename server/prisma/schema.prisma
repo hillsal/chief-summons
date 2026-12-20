@@ -1,0 +1,486 @@
+// Chief Summons Management System: database schema
+// Multi-palace (multi-tenant) via palaceId scoping.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  CHIEF
+  PALACE_STAFF
+  COMMUNITY_MEMBER
+}
+
+enum Permission {
+  CASE_REGISTER
+  CASE_MANAGE
+  CASE_ASSIGN
+  SUMMONS_PREPARE
+  SUMMONS_ISSUE // delegated authority to approve & issue official summons
+  HEARING_MANAGE
+  RECOMMENDATION_RESPOND
+  STAFF_MANAGE
+  REPORTS_VIEW
+}
+
+enum CaseType {
+  COMPLAINT
+  COMMUNITY_DISPUTE
+  LAND_DISPUTE
+  FAMILY_DISPUTE
+  PROPERTY_DISPUTE
+  MEDIATION_REQUEST
+  PETITION
+  CHIEF_INTERVENTION
+  SUMMONS_REQUEST
+}
+
+enum CaseStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  ACCEPTED
+  REJECTED
+  HEARING_SCHEDULED
+  IN_MEDIATION
+  RESOLVED
+  CLOSED
+}
+
+enum CasePriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum PartyRole {
+  COMPLAINANT
+  RESPONDENT
+  WITNESS
+  ELDER
+  OTHER
+}
+
+enum DocumentCategory {
+  EVIDENCE
+  SUPPORTING
+  STATEMENT
+  OFFICIAL
+  OTHER
+}
+
+enum HearingStatus {
+  SCHEDULED
+  RESCHEDULED
+  HELD
+  ADJOURNED
+  CANCELLED
+}
+
+enum SummonsStatus {
+  PENDING
+  ISSUED
+  DELIVERED
+  ACKNOWLEDGED
+  RESCHEDULED
+  CLOSED
+}
+
+enum RecommendationCategory {
+  NEW_SERVICE
+  SYSTEM_FEATURE
+  ADMINISTRATION
+  COMMUNITY_DEVELOPMENT
+  SUMMONS_REQUIREMENT
+  STAFF_OPERATIONS
+}
+
+enum RecommendationStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  IMPLEMENTED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum ContactStatus {
+  NEW
+  READ
+  RESPONDED
+  ARCHIVED
+}
+
+// ───────────────────────────── Tenancy & identity ─────────────────────────────
+
+model Palace {
+  id              String   @id @default(uuid())
+  name            String
+  code            String   @unique // short code used in reference numbers, e.g. "MANHYIA"
+  traditionalArea String
+  region          String
+  address         String?
+  phone           String?
+  email           String?
+  description     String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  users           User[]
+  cases           Case[]
+  summons         Summons[]
+  recommendations Recommendation[]
+  contactMessages ContactMessage[]
+}
+
+model User {
+  id            String       @id @default(uuid())
+  email         String       @unique
+  phone         String?
+  passwordHash  String
+  firstName     String
+  lastName      String
+  role          Role         @default(COMMUNITY_MEMBER)
+  permissions   Permission[] @default([])
+  staffTitle    String? // e.g. "Okyeame (Linguist)", "Palace Secretary"
+  palaceId      String?
+  palace        Palace?      @relation(fields: [palaceId], references: [id])
+  address       String?
+  nationalIdEnc String? // AES-256-GCM encrypted
+  isActive      Boolean      @default(true)
+  notifyEmail   Boolean      @default(true)
+  notifySms     Boolean      @default(true)
+  notifyWhatsapp Boolean     @default(false)
+  lastLoginAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  refreshTokens          RefreshToken[]
+  passwordResetTokens    PasswordResetToken[]
+  casesFiled             Case[]           @relation("CaseComplainant")
+  casesAssigned          Case[]           @relation("CaseAssignee")
+  casesCreated           Case[]           @relation("CaseCreator")
+  statementsRecorded     Statement[]
+  documentsUploaded      Document[]
+  hearingsCreated        Hearing[]        @relation("HearingCreator")
+  summonsPrepared        Summons[]        @relation("SummonsPreparer")
+  summonsIssued          Summons[]        @relation("SummonsIssuer")
+  summonsReceived        Summons[]        @relation("SummonsRecipient")
+  recommendations        Recommendation[] @relation("RecommendationSubmitter")
+  recommendationReplies  Recommendation[] @relation("RecommendationResponder")
+  notifications          Notification[]
+  activityEvents         ActivityEvent[]
+  auditLogs              AuditLog[]
+
+  @@index([role])
+  @@index([palaceId])
+  @@index([phone])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  ip        String?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+// ───────────────────────────── Cases ─────────────────────────────
+
+model Case {
+  id                String       @id @default(uuid())
+  reference         String       @unique
+  palaceId          String
+  palace            Palace       @relation(fields: [palaceId], references: [id])
+  type              CaseType
+  status            CaseStatus   @default(SUBMITTED)
+  priority          CasePriority @default(NORMAL)
+  title             String
+  description       String
+  location          String?
+  incidentDate      DateTime?
+  isConfidential    Boolean      @default(false)
+
+  complainantId     String?
+  complainant       User?        @relation("CaseComplainant", fields: [complainantId], references: [id])
+  // Complainant details captured for walk-in cases registered by staff
+  complainantName   String
+  complainantPhone  String?
+  complainantEmail  String?
+
+  respondentName    String?
+  respondentPhone   String?
+  respondentEmail   String?
+  respondentAddress String?
+
+  assignedToId      String?
+  assignedTo        User?        @relation("CaseAssignee", fields: [assignedToId], references: [id])
+  createdById       String
+  createdBy         User         @relation("CaseCreator", fields: [createdById], references: [id])
+
+  decisionNote      String?
+  resolvedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  statements Statement[]
+  documents  Document[]
+  hearings   Hearing[]
+  summons    Summons[]
+  activity   ActivityEvent[]
+
+  @@index([palaceId, status])
+  @@index([type])
+  @@index([complainantId])
+  @@index([assignedToId])
+  @@index([createdAt])
+}
+
+model Statement {
+  id           String    @id @default(uuid())
+  caseId       String
+  case         Case      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  partyName    String
+  partyRole    PartyRole
+  contentEnc   String // AES-256-GCM encrypted
+  recordedById String
+  recordedBy   User      @relation(fields: [recordedById], references: [id])
+  createdAt    DateTime  @default(now())
+
+  @@index([caseId])
+}
+
+model Document {
+  id            String           @id @default(uuid())
+  caseId        String?
+  case          Case?            @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  summonsId     String?
+  summons       Summons?         @relation(fields: [summonsId], references: [id], onDelete: Cascade)
+  uploadedById  String
+  uploadedBy    User             @relation(fields: [uploadedById], references: [id])
+  originalName  String
+  mimeType      String
+  size          Int
+  storageKey    String
+  storageDriver String
+  category      DocumentCategory @default(EVIDENCE)
+  description   String?
+  createdAt     DateTime         @default(now())
+
+  @@index([caseId])
+  @@index([summonsId])
+}
+
+model Hearing {
+  id                  String        @id @default(uuid())
+  caseId              String
+  case                Case          @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  scheduledAt         DateTime
+  location            String
+  status              HearingStatus @default(SCHEDULED)
+  previousScheduledAt DateTime?
+  rescheduleReason    String?
+  outcome             String? // short public outcome summary
+  outcomeNotesEnc     String? // confidential notes, encrypted
+  createdById         String
+  createdBy           User          @relation("HearingCreator", fields: [createdById], references: [id])
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@index([scheduledAt])
+  @@index([caseId])
+}
+
+// ───────────────────────────── Summons ─────────────────────────────
+
+model Summons {
+  id                  String        @id @default(uuid())
+  reference           String        @unique
+  verificationCode    String // short code printed on the summons for public verification
+  palaceId            String
+  palace              Palace        @relation(fields: [palaceId], references: [id])
+  caseId              String?
+  case                Case?         @relation(fields: [caseId], references: [id])
+
+  recipientName       String
+  recipientPhone      String?
+  recipientEmail      String?
+  recipientAddress    String?
+  recipientUserId     String?
+  recipientUser       User?         @relation("SummonsRecipient", fields: [recipientUserId], references: [id])
+
+  reason              String
+  hearingDate         DateTime
+  location            String
+  status              SummonsStatus @default(PENDING)
+
+  preparedById        String
+  preparedBy          User          @relation("SummonsPreparer", fields: [preparedById], references: [id])
+  issuedById          String?
+  issuedBy            User?         @relation("SummonsIssuer", fields: [issuedById], references: [id])
+
+  issuedAt            DateTime?
+  deliveredAt         DateTime?
+  deliveryMethod      String?
+  acknowledgedAt      DateTime?
+  recipientResponse   String?
+  previousHearingDate DateTime?
+  rescheduleReason    String?
+  closedAt            DateTime?
+  closingNote         String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  documents Document[]
+  activity  ActivityEvent[]
+
+  @@index([palaceId, status])
+  @@index([recipientUserId])
+  @@index([hearingDate])
+  @@index([caseId])
+}
+
+// ───────────────────────────── Recommendations ─────────────────────────────
+
+model Recommendation {
+  id            String                 @id @default(uuid())
+  reference     String                 @unique
+  palaceId      String
+  palace        Palace                 @relation(fields: [palaceId], references: [id])
+  submittedById String
+  submittedBy   User                   @relation("RecommendationSubmitter", fields: [submittedById], references: [id])
+  category      RecommendationCategory
+  title         String
+  description   String
+  status        RecommendationStatus   @default(PENDING)
+  response      String?
+  respondedById String?
+  respondedBy   User?                  @relation("RecommendationResponder", fields: [respondedById], references: [id])
+  respondedAt   DateTime?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  @@index([palaceId, status])
+  @@index([submittedById])
+}
+
+// ───────────────────────────── Communication & accountability ─────────────────────────────
+
+model Notification {
+  id        String              @id @default(uuid())
+  userId    String?
+  user      User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel   NotificationChannel
+  recipient String? // email / phone for outbound channels
+  title     String
+  body      String
+  link      String?
+  status    NotificationStatus  @default(PENDING)
+  error     String?
+  readAt    DateTime?
+  sentAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  @@index([userId, channel, readAt])
+  @@index([status])
+}
+
+model ActivityEvent {
+  id          String   @id @default(uuid())
+  caseId      String?
+  case        Case?    @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  summonsId   String?
+  summons     Summons? @relation(fields: [summonsId], references: [id], onDelete: Cascade)
+  actorId     String?
+  actor       User?    @relation(fields: [actorId], references: [id])
+  action      String
+  description String
+  isInternal  Boolean  @default(false) // hidden from community members
+  createdAt   DateTime @default(now())
+
+  @@index([caseId])
+  @@index([summonsId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  palaceId   String?
+  ip         String?
+  userAgent  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([palaceId])
+  @@index([createdAt])
+}
+
+model ContactMessage {
+  id        String        @id @default(uuid())
+  palaceId  String?
+  palace    Palace?       @relation(fields: [palaceId], references: [id])
+  name      String
+  email     String?
+  phone     String?
+  subject   String
+  message   String
+  status    ContactStatus @default(NEW)
+  createdAt DateTime      @default(now())
+
+  @@index([palaceId, status])
+}
+
+model Sequence {
+  key   String @id
+  value Int    @default(0)
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
