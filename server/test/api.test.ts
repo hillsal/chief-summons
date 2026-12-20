@@ -24,6 +24,15 @@ async function api(path: string, opts: { method?: string; token?: string; body?:
   return { status: res.status, data: data as any, headers: res.headers };
 }
 
+async function eventually<T>(fn: () => Promise<T | null>, timeoutMs = 3000): Promise<T | null> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await fn();
+    if (v || Date.now() > end) return v;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 const login = async (email: string) => {
   const r = await api('/api/auth/login', { body: { email, password: 'Password123!' } });
   assert.equal(r.status, 200, `login ${email}: ${JSON.stringify(r.data)}`);
@@ -81,7 +90,8 @@ test('community member submits a complaint and receives a unique reference', asy
   assert.equal(r.data.status, 'SUBMITTED');
   caseId = r.data.id;
   caseRef = r.data.reference;
-  const inApp = await prisma.notification.findFirst({ where: { channel: 'IN_APP', title: { contains: caseRef } } });
+  // Notifications are dispatched asynchronously (never blocking the response), so poll briefly.
+  const inApp = await eventually(() => prisma.notification.findFirst({ where: { channel: 'IN_APP', title: { contains: caseRef } } }));
   assert.ok(inApp, 'acknowledgement notification created');
 });
 
